@@ -25,22 +25,6 @@ on:
         required: false
         type: string
         default: '7.4'
-  push:
-    paths:
-      - '**/Tags.java'
-      - 'src/**/*.java'
-      - 'src/**/*.groovy'
-      - '*.gradle'
-      - 'gradle.properties'
-      - 'settings.gradle*'
-  pull_request:
-    paths:
-      - '**/Tags.java'
-      - 'src/**/*.java'
-      - 'src/**/*.groovy'
-      - '*.gradle'
-      - 'gradle.properties'
-      - 'settings.gradle*'
 
 permissions:
   contents: read
