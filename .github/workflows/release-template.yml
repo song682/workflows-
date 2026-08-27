@@ -31,9 +31,6 @@ on:
         required: false
         type: string
         default: 'forge'
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   contents: write
@@ -321,7 +318,7 @@ jobs:
     if: >-
       always() &&
       needs.github-release.result == 'success' &&
-      (needs.check-version.outputs.should-release == 'true' || github.ref_type == 'tag') &&
+      needs.check-version.outputs.should-release == 'true' &&
       (inputs.modrinth-project != '' || vars.MODRINTH_ID != '')
     steps:
       - name: Download build artifacts
