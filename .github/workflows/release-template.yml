@@ -21,6 +21,16 @@ on:
         required: false
         type: string
         default: '7.4'
+      modrinth-project:
+        description: 'Modrinth project ID (leave empty to skip Modrinth publish)'
+        required: false
+        type: string
+        default: ''
+      modrinth-loaders:
+        description: 'Modrinth loaders (newline-separated, e.g. forge)'
+        required: false
+        type: string
+        default: 'forge'
   push:
     tags:
       - 'v*'
@@ -305,9 +315,56 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  modrinth-publish:
+    runs-on: ubuntu-latest
+    needs: [check-version, build, generate-changelog, github-release]
+    if: >-
+      always() &&
+      needs.github-release.result == 'success' &&
+      (needs.check-version.outputs.should-release == 'true' || github.ref_type == 'tag') &&
+      (inputs.modrinth-project != '' || vars.MODRINTH_ID != '')
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: mod-jars
+          path: build/libs/
+
+      - name: Resolve Modrinth project ID
+        id: modrinth-id
+        run: |
+          PROJECT_ID="${{ inputs.modrinth-project || vars.MODRINTH_ID || '' }}"
+          echo "project=${PROJECT_ID}" >> $GITHUB_OUTPUT
+
+      - name: Resolve game version
+        id: game-version
+        run: |
+          if [ -n "${{ inputs.mc_version }}" ]; then
+            MC_VERSION="${{ inputs.mc_version }}"
+          else
+            MC_VERSION=$(grep -oP 'mc_version\s*=\s*\K\S+' gradle.properties 2>/dev/null || echo "")
+            if [ -z "$MC_VERSION" ]; then
+              MC_VERSION=$(grep -oP 'minecraft_version\s*=\s*\K\S+' gradle.properties 2>/dev/null || echo "")
+            fi
+          fi
+          echo "version=${MC_VERSION}" >> $GITHUB_OUTPUT
+
+      - name: Publish to Modrinth
+        uses: cloudnode-pro/modrinth-publish@v2
+        with:
+          token: ${{ secrets.MODRINTH_TOKEN }}
+          project: ${{ steps.modrinth-id.outputs.project }}
+          version: ${{ needs.check-version.outputs.version }}
+          name: ${{ needs.check-version.outputs.mod-name }} ${{ needs.check-version.outputs.version }}
+          changelog: ${{ needs.generate-changelog.outputs.changelog }}
+          loaders: ${{ inputs.modrinth-loaders || 'forge' }}
+          game-versions: ${{ steps.game-version.outputs.version }}
+          files: build/libs/*.jar
+          channel: ${{ needs.check-version.outputs.release-type }}
+
   cleanup:
     runs-on: ubuntu-latest
-    needs: [check-version, github-release]
+    needs: [check-version, github-release, modrinth-publish]
     if: always()
     steps:
       - name: Release Summary
@@ -319,3 +376,8 @@ jobs:
           echo "- **Is Snapshot**: ${{ needs.check-version.outputs.is-snapshot }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Platform Release**: ${{ needs.check-version.outputs.should-release }}" >> $GITHUB_STEP_SUMMARY
           echo "- **GitHub Release**: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ needs.modrinth-publish.result }}" = "success" ]; then
+            echo "- **Modrinth Publish**: ✅ Published" >> $GITHUB_STEP_SUMMARY
+          elif [ "${{ needs.modrinth-publish.result }}" = "skipped" ]; then
+            echo "- **Modrinth Publish**: ⏭️ Skipped" >> $GITHUB_STEP_SUMMARY
+          fi
